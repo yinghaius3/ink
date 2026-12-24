@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>上海 · 五天天气钟</title>
+<style>
+html,body{padding:0;margin:0;overflow:hidden;color:#000;background:#fff;-webkit-text-size-adjust:100%;font-family:"Helvetica Neue",Arial,"Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+body,html,table{width:100%;height:100%}
+#p{position:absolute;text-align:center;white-space:nowrap}
+table{border-collapse:collapse;table-layout:fixed;border-spacing:0}
+td{vertical-align:middle;padding:0;text-align:center}
+#top,#dial,#body,#base,#tune{position:absolute;left:3%;width:94%}
+#top{top:0;height:11.5%;border-bottom:2px solid;font-size:2.28em;font-weight:bold;line-height:1.05}
+#date{text-align:left;width:57%}#week{text-align:right}
+#dial{top:11.6%;height:30.5%;cursor:pointer;line-height:1}
+#digits{font-family:Arial,Helvetica,sans-serif;position:absolute;white-space:nowrap;line-height:1;font-weight:bold;letter-spacing:-.025em}
+#dots{display:inline-block;position:relative;vertical-align:baseline;width:.23em;height:.625em;margin:0 .02em}
+#dots b{position:absolute;left:.058em;width:.115em;height:.115em;border-radius:.07em;background:#000}
+#dot1{top:.076em}#dot2{bottom:.07em}
+#body,#tune{top:42.15%;height:52.1%;border-top:3px solid #000}
+#live,#tune{display:none}
+#present{position:absolute;left:0;top:0;height:39.8%;width:100%}
+#iconcell{width:21%}
+#current{width:35%;font-size:4.9em;line-height:1;font-weight:bold;letter-spacing:-.042em}
+#details{width:44%;line-height:1.13}
+#sky{font-size:1.83em;font-weight:bold}
+#range{font-size:1.48em;margin-top:.19em}
+#days{position:absolute;left:0;top:39.8%;width:100%;height:60.2%;border-top:2px solid #000}
+.column{border-left:1px solid #777}
+.first{border-left:none}
+.wd{font-size:1.57em;line-height:1.13;font-weight:bold;letter-spacing:.06em}
+.temp{font-weight:bold;font-size:1.66em;line-height:1.05;margin-top:.15em;letter-spacing:-.032em}
+.climate{font-size:1.31em;line-height:1.17;margin-top:.1em}
+canvas{display:block;padding:0;margin:.24em auto}
+#i0{margin:0 auto}
+#base{top:94.25%;height:5.75%;border-top:1px solid #000;line-height:1}
+#status{width:49%;text-align:left;font-size:.8em}
+#credit{text-align:right;font-size:.705em}
+button{font:inherit;color:#000;cursor:pointer;border:1px solid #000;border-radius:0;-webkit-appearance:none;background:#fff;line-height:1.7;padding:0 .54em}
+#adjust{width:10%;text-align:right}
+#adjust button{font-size:.78em;border:0;padding:0 0 0 .3em}
+#fail{position:absolute;top:0;left:0;width:100%;height:100%}
+#problem{font-weight:bold;font-size:1.85em;line-height:1.4}
+#help{font-size:1.11em;margin:.45em 0 1.05em}
+#reload{font-size:1.16em}
+a{color:#000}
+#tune{font-size:1.17em}
+#tune button{width:91%}
+#done{background:#000;color:#fff;font-weight:bold}
+#tune .note{font-size:.78em;line-height:1.65}
+</style>
+</head>
+<body>
+<div id="p">
+<div id="top"><table><tr><td id="date"></td><td id="week"></td></tr></table></div>
+<div id="dial"><div id="digits"><span id="hour">--</span><span id="dots"><b id="dot1"></b><b id="dot2"></b></span><span id="minute">--</span></div></div>
+<div id="body">
+<div id="live">
+<div id="present"><table><tr><td id="iconcell"><canvas id="i0"></canvas></td><td id="current"></td><td id="details"><div id="sky"></div><div id="range"></div></td></tr></table></div>
+<div id="days"><table><tr>
+<td><div class="column first"><div id="w1" class="wd"></div><canvas id="i1"></canvas><div id="c1" class="climate"></div><div id="t1" class="temp"></div></div></td>
+<td><div class="column"><div id="w2" class="wd"></div><canvas id="i2"></canvas><div id="c2" class="climate"></div><div id="t2" class="temp"></div></div></td>
+<td><div class="column"><div id="w3" class="wd"></div><canvas id="i3"></canvas><div id="c3" class="climate"></div><div id="t3" class="temp"></div></div></td>
+<td><div class="column"><div id="w4" class="wd"></div><canvas id="i4"></canvas><div id="c4" class="climate"></div><div id="t4" class="temp"></div></div></td>
+</tr></table></div>
+</div>
+<div id="fail"><table><tr><td><div id="problem">页面已打开</div><div id="help">若时钟没有出现，请启用浏览器的 JavaScript。</div><button id="reload" style="display:none">重新获取天气</button></td></tr></table></div>
+</div>
+<div id="tune"><table>
+<tr><td colspan="4"><b>上海时间</b>　<span id="offset"></span></td></tr>
+<tr><td><button id="hm">−1 小时</button></td><td><button id="hp">+1 小时</button></td><td><button id="mm">−1 分</button></td><td><button id="mp">+1 分</button></td></tr>
+<tr><td colspan="2"><button id="reset">恢复默认</button></td><td colspan="2"><button id="done">完成</button></td></tr>
+<tr><td colspan="4" class="note">只校正本页，默认使用 UTC+8。　<span id="release"></span><br>点天气可以更新。温度从左到右是当天最低和最高气温。</td></tr></table></div>
+<div id="base"><table><tr>
+<td id="status">上海</td>
+<td id="credit"><a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a> · 取整</td>
+<td id="adjust"><button id="change">校时</button></td>
+</tr></table></div>
+</div>
+<script type="text/javascript">
+/* Shanghai clock with five days of weather. Uses a city-level forecast and
+   checks the hosted page for updates. No geolocation or account.
+   Code intentionally limited to old JavaScript and CSS for e-ink browsers.
+   Weather: https://open-meteo.com/ (CC BY 4.0), translated and rounded. */
+(function(){
+/* Bump this three-part number on each release. Tap the clock to see it. */
+var release='1.0.0';
+var url='https://api.open-meteo.com/v1/forecast?latitude=31.23&longitude=121.48&current=temperature_2m,weather_code,is_day&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=5&timezone=Asia%2FShanghai';
+var extra=0,dayKey='',unit=1,started=+new Date(),next=0,working=false,cache=null,err='',timer=null;
+var week='日一二三四五六',wait=1800000;
+function id(x){return document.getElementById(x);}
+function put(k,v){var n=id(k);v=String(v);if(n.firstChild){if(n.firstChild.nodeValue!==v)n.firstChild.nodeValue=v;}else n.appendChild(document.createTextNode(v));}
+function show(k,v){id(k).style.display=v?'block':'none';}
+function z(x){return (x<10?'0':'')+x;}
+function local(){return new Date(+new Date()+(480+extra)*60000);}
+function dateKey(d){return d.getUTCFullYear()+'-'+z(d.getUTCMonth()+1)+'-'+z(d.getUTCDate());}
+function stamp(d){return z(d.getUTCHours())+':'+z(d.getUTCMinutes());}
+function setSize(){
+ var w=window.innerWidth||document.documentElement.clientWidth||600,h=window.innerHeight||document.documentElement.clientHeight||680;
+ var width=Math.min(w,Math.round(h*1.07)),height=Math.min(h,Math.round(width*1.53)),p=id('p').style;
+ p.width=width+'px';p.height=height+'px';p.left=Math.floor((w-width)/2)+'px';p.top=Math.floor((h-height)/2)+'px';
+ unit=Math.min(width/600,height/660);p.fontSize=(22*unit)+'px';
+ id('dial').style.fontSize=Math.floor(Math.min(.39*width,.345*height))+'px';
+ tick();paint();
+}
+function fit(){
+ var c=id('dial'),n=id('digits'),r=Math.min(c.offsetWidth/n.offsetWidth,c.offsetHeight*1.15/n.offsetHeight);
+ if(r<1&&r>0)c.style.fontSize=Math.floor(parseFloat(c.style.fontSize)*r)+'px';
+ n.style.left=Math.round((c.offsetWidth-n.offsetWidth)/2-c.offsetWidth*.005)+'px';
+ n.style.top=Math.round((c.offsetHeight-n.offsetHeight)/2)+'px';
+}
+function condition(c){
+ var desc={0:'晴',1:'少云',2:'多云',3:'阴',45:'雾',48:'雾凇',51:'毛毛雨',53:'毛毛雨',55:'毛毛雨',56:'冻雨',57:'冻雨',61:'小雨',63:'中雨',65:'大雨',66:'冻雨',67:'冻雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'阵雨',81:'阵雨',82:'强阵雨',85:'阵雪',86:'强阵雪',95:'雷雨',96:'雷雨冰雹',99:'雷雨冰雹'};
+ return desc[c]||'未知';
+}
+/* Vector weather symbols are drawn locally. Text always works without canvas. */
+function icon(i,c,night){
+ var canvas=id('i'+i),s=Math.round((i===0?118:83)*unit),g;
+ try{
+  canvas.width=s;canvas.height=Math.round(s*.86);
+  g=canvas.getContext('2d');if(!g)throw 0;g.scale(s/100,s/100);
+  g.lineCap='round';g.lineJoin='round';g.strokeStyle='#000';g.lineWidth=6;
+  function circle(x,y,r,col){g.beginPath();g.arc(x,y,r,0,Math.PI*2,false);g.fillStyle=col;g.fill();}
+  function line(x,y,a,b,w){g.lineWidth=w||6;g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.stroke();}
+  function sun(x,y,r){
+   if(night){circle(x,y,1.5*r,'#000');circle(x+.64*r,y-.5*r,1.29*r,'#fff');return;}
+   circle(x,y,r,'#000');
+   for(var k=0;k<8;k++){var a=k*Math.PI/4;line(x+Math.sin(a)*r*1.4,y+Math.cos(a)*r*1.4,x+Math.sin(a)*r*1.78,y+Math.cos(a)*r*1.78,r*.285);}
+  }
+  function cloud(x,y,k,black){
+   g.save();g.translate(x,y);g.scale(k,k);g.beginPath();g.moveTo(23,55);
+   g.bezierCurveTo(0,55,1,23,23,22);g.bezierCurveTo(29,-4,65,-4,72,23);
+   g.bezierCurveTo(99,21,100,55,76,55);g.closePath();g.fillStyle=black?'#000':'#fff';g.fill();g.lineWidth=6.5;g.stroke();g.restore();
+  }
+  var j;
+  if(c===0){sun(50,43,20);}
+  else if(c<3){sun(35,30,14);cloud(17,27,.84,false);}
+  else if(c===3){cloud(0,5,.80,false);cloud(11,24,.90,true);}
+  else if(c===45||c===48){for(j=0;j<4;j++)line(j%2===0?8:23,16+18*j,j%2===0?77:92,16+18*j,7);}
+  else{
+   cloud(4,3,.90,true);
+   if(c>=95){g.fillStyle='#000';g.beginPath();g.moveTo(42,54);g.lineTo(60,54);g.lineTo(51,65);g.lineTo(63,65);g.lineTo(35,86);g.lineTo(43,71);g.lineTo(31,71);g.closePath();g.fill();}
+   else if((c>=71&&c<=77)||c===85||c===86){
+    for(j=25;j<=75;j+=25){line(j-7,70,j+7,70,4);line(j-4,63,j+4,77,4);line(j+4,63,j-4,77,4);}
+   }else{var count=c<60?2:(c===65||c===82?4:3);for(j=0;j<count;j++){var a0=54+(j-(count-1)/2)*18;line(a0,62,a0-8,77,6);}}
+  }
+ }catch(e){show('i'+i,false);if(i===0)id('iconcell').style.width='0';}
+}
+function parse(data){
+ var d=local(),c=data.current,t=data.daily,i,days=[];
+ function num(x){if(typeof x!=='number'||!isFinite(x)||x< -75||x>70)throw '无效温度';return Math.round(x);}
+ if(!c||!t||!t.time||!c.time)throw '数据不完整';
+ if(t.time[0]!==dateKey(d)||c.time.slice(0,10)!==dateKey(d))throw '日期不符';
+ var at=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),parseInt(c.time.slice(11,13),10),parseInt(c.time.slice(14,16),10));
+ if(!isFinite(at))throw '时间无效';
+ if(Math.abs(+d-at)>7200000)throw '时间不符';
+ for(i=0;i<5;i++){
+  var dt=new Date(+d+i*86400000);
+  if(t.time[i]!==dateKey(dt)||typeof t.weather_code[i]!=='number')throw '预报不完整';
+  days.push({label:i===1?'明天':'周'+week.charAt(dt.getUTCDay()),code:t.weather_code[i],lo:num(t.temperature_2m_min[i]),hi:num(t.temperature_2m_max[i])});
+ }
+ if(typeof c.weather_code!=='number')throw '天气码缺失';
+ return {at:at,stamp:c.time.slice(11,16),day:t.time[0],temp:num(c.temperature_2m),code:c.weather_code,night:c.is_day===0,days:days};
+}
+function fresh(){return cache&&cache.day===dateKey(local())&&Math.abs(+local()-cache.at)<7200000;}
+function status(){
+ var valid=fresh(),elapsed=Math.max(0,Math.floor((+new Date()-started)/60000));
+ var text=valid?cache.stamp+(err?' 旧预报':' 天气'):'运行 '+elapsed+' 分钟';
+ if(working)text=valid?cache.stamp+' 更新中':'正在获取天气';
+ put('status','上海 · '+text);
+}
+function paint(){
+ var valid=fresh(),i,q,r;
+ show('live',!!valid);show('fail',!valid);status();
+ if(!valid){
+  var badTime=err==='时间不符'||err==='日期不符';
+  put('problem',working?'正在获取上海天气':(badTime?'请核对日期和时间':'天气暂不可用'));
+  put('help',working?'时钟可离线运行':(badTime?'请检查设备日期或使用右下角的校时。':(err||'天气已过期')+'，稍后会自动重试。'));
+  id('reload').style.display=working?'none':'inline-block';return;
+ }
+ put('current',cache.temp+'°');id('current').style.fontSize=(cache.temp<=-10?3.45:cache.temp<0?4.15:4.9)+'em';
+ put('sky',condition(cache.code));icon(0,cache.code,cache.night);
+ put('range','今日 '+cache.days[0].lo+'~'+cache.days[0].hi+'°');
+ for(i=1;i<=4;i++){
+  q=cache.days[i];r=q.lo+'~'+q.hi+'°';
+  put('w'+i,q.label);put('c'+i,condition(q.code));put('t'+i,r);
+  id('t'+i).style.fontSize=(r.length>6?1.31:1.64)+'em';
+  icon(i,q.code,false);
+ }
+}
+function request(){
+ if(working)return;
+ working=true;
+ if(fresh())status();else paint();
+ var xhr,ended=false,deadline;
+ function finish(reason){
+  if(ended)return;ended=true;working=false;window.clearTimeout(deadline);
+  if(!reason){
+   try{cache=parse(JSON.parse(xhr.responseText));}
+   catch(e){reason=typeof e==='string'?e:'无法读取天气数据';}
+  }
+  err=reason||'';
+  next=+new Date()+(err?300000:wait);
+  paint();
+ }
+ try{
+  xhr=new XMLHttpRequest();xhr.open('GET',url,true);
+  xhr.onreadystatechange=function(){if(xhr.readyState===4&&!ended){
+   var n=0;try{n=xhr.status;}catch(e){}
+   finish(n===200?'':n?'天气服务返回 '+n:'未收到天气数据');
+  }};
+  xhr.onerror=function(){finish('天气连接失败');};
+  deadline=window.setTimeout(function(){finish('网络超时');try{xhr.abort();}catch(e){}},18000);
+  xhr.send(null);
+ }catch(e){finish('浏览器未能发出请求');}
+}
+function tick(){
+ var d=local(),k=dateKey(d),changed=k!==dayKey,t=+new Date();
+ put('hour',z(d.getUTCHours()));put('minute',z(d.getUTCMinutes()));fit();
+ if(changed){
+  put('date',(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日');
+  put('week','星期'+week.charAt(d.getUTCDay()));
+  dayKey=k;
+ }
+ if(changed||t>=next||t<next-wait-60000)request();
+ else if(!fresh()&&id('live').style.display==='block')paint();
+ else if(!fresh())status();
+}
+function schedule(){
+ var d=new Date();window.clearTimeout(timer);
+ timer=window.setTimeout(function(){try{tick();}finally{schedule();}},60200-d.getSeconds()*1000-d.getMilliseconds());
+}
+/* Never reload on a timer alone. First check for a complete new copy of this
+   page at the same address. Local copies do not check for software updates. */
+function checkUpdate(){
+ window.setTimeout(checkUpdate,wait);
+ if(id('tune').style.display==='block')return;
+ var x,ended=false,deadline,target=window.location.href.split('#')[0].split('?')[0]+'?ink='+(+new Date());
+ function finish(ok){
+  if(ended)return;
+  ended=true;window.clearTimeout(deadline);
+  if(!ok)return;
+  try{
+   if(x.status!==200||id('tune').style.display==='block')return;
+   var page=x.responseText,match=/\bvar release='([0-9]+\.[0-9]+\.[0-9]+)';/.exec(page);
+   if(match&&match[1]!==release&&/<\/body>\s*<\/html>\s*$/i.test(page)){
+    window.location.replace(target);
+   }
+  }catch(e){}
+ }
+ try{
+  x=new XMLHttpRequest();x.open('GET',target,true);
+  x.onreadystatechange=function(){if(x.readyState===4)finish(true);};
+  x.onerror=function(){finish(false);};
+  deadline=window.setTimeout(function(){finish(false);try{x.abort();}catch(e){}},18000);
+  x.send(null);
+ }catch(e){finish(false);}
+}
+function adjust(n){
+ extra=n===null?0:Math.max(-1440,Math.min(1440,extra+n));
+ var m=Math.abs(extra);
+ put('offset',extra===0?'默认 UTC+8':(extra<0?'−':'+')+Math.floor(m/60)+' 小时 '+m%60+' 分');
+ var d=local();put('hour',z(d.getUTCHours()));put('minute',z(d.getUTCMinutes()));fit();
+ put('date',(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日');put('week','星期'+week.charAt(d.getUTCDay()));
+}
+function tune(){show('body',false);show('tune',true);adjust(0);}
+id('dial').onclick=id('change').onclick=tune;
+id('done').onclick=function(){
+ try{window.localStorage.setItem('tvclock.delta',String(extra));}catch(e){}
+ show('tune',false);show('body',true);
+ if(!fresh())next=0;
+ setSize();schedule();
+};
+id('hp').onclick=function(){adjust(60);};id('hm').onclick=function(){adjust(-60);};
+id('mp').onclick=function(){adjust(1);};id('mm').onclick=function(){adjust(-1);};
+id('reset').onclick=function(){adjust(null);};
+id('reload').onclick=id('live').onclick=request;
+try{var saved=parseInt(window.localStorage.getItem('tvclock.delta'),10);if(saved>=-1440&&saved<=1440)extra=saved;}catch(e){}
+window.onresize=setSize;window.onfocus=function(){tick();schedule();};
+put('release','v'+release);
+schedule();setSize();
+if(window.location&&/^https?:$/i.test(window.location.protocol))window.setTimeout(checkUpdate,wait);
+})();
+</script>
+</body>
+</html>
