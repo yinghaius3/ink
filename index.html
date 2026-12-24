@@ -83,24 +83,29 @@ a{color:#000}
 /* Shanghai clock with five days of weather. No geolocation or account.
    Open-Meteo supplies the current conditions and fallback forecast.
    UAPI (https://uapis.cn/) supplies a Shanghai city forecast when available.
-   The hosted copy checks this same page for new releases.
+   The running document never navigates or polls its own URL. Refresh manually for releases.
    Code intentionally limited to old JavaScript and CSS for e-ink browsers.
    Weather: https://open-meteo.com/ (CC BY 4.0), translated and rounded. */
 (function(){
 /* Bump this three-part number on each release. Tap the clock to see it. */
-var release='1.1.0';
+var release='1.2.0';
 var url='https://api.open-meteo.com/v1/forecast?latitude=31.23&longitude=121.48&current=temperature_2m,weather_code,is_day&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=5&timezone=Asia%2FShanghai';
 var forecastUrl='https://uapis.cn/api/v1/misc/weather?city='+encodeURIComponent('上海')+'&forecast=true';
-var cityDays=null,checkedSlot=-1,storageKey='ink.shanghai.daily.v1';
-var extra=0,dayKey='',unit=1,started=+new Date(),next=0,working=false,cache=null,err='',timer=null;
-var week='日一二三四五六',wait=1800000;
+var extra=0,dayKey='',unit=1,cache=null,city=null,timer=null,drawn=[];
+var week='日一二三四五六',minute=60000,day=86400000,period=10800000;
+var currentKey='ink.shanghai.current.v1',cityKey='ink.shanghai.daily.v1';
+var liveFeed={url:url,timeout:18000,backoff:[1,2,5],next:0,fails:0};
+var cityFeed={url:forecastUrl,timeout:15000,backoff:[10,30,60],next:0,fails:0};
+var lastTick=0,paused=false;
+function read(key){try{return JSON.parse(window.localStorage.getItem(key));}catch(e){return null;}}
+function save(key,obj){try{window.localStorage.setItem(key,JSON.stringify(obj));}catch(e){}}
 function id(x){return document.getElementById(x);}
 function put(k,v){var n=id(k);v=String(v);if(n.firstChild){if(n.firstChild.nodeValue!==v)n.firstChild.nodeValue=v;}else n.appendChild(document.createTextNode(v));}
 function show(k,v){id(k).style.display=v?'block':'none';}
 function z(x){return (x<10?'0':'')+x;}
 function local(){return new Date(+new Date()+(480+extra)*60000);}
 function dateKey(d){return d.getUTCFullYear()+'-'+z(d.getUTCMonth()+1)+'-'+z(d.getUTCDate());}
-function stamp(d){return z(d.getUTCHours())+':'+z(d.getUTCMinutes());}
+function slot(){return Math.floor(+local()/period);}
 function setSize(){
  var w=window.innerWidth||document.documentElement.clientWidth||600,h=window.innerHeight||document.documentElement.clientHeight||680;
  var width=Math.min(w,Math.round(h*1.07)),height=Math.min(h,Math.round(width*1.53)),p=id('p').style;
@@ -121,7 +126,11 @@ function condition(c){
 }
 /* Vector weather symbols are drawn locally. Text always works without canvas. */
 function icon(i,c,night){
- var canvas=id('i'+i),s=Math.round((i===0?118:83)*unit),g;
+ var canvas=id('i'+i),s=Math.round((i===0?118:83)*unit),g,key=c+'/'+(night?1:0)+'/'+s;
+ if(drawn[i]===key)return;
+ drawn[i]=key;
+ if(c===null){canvas.style.visibility='hidden';return;}
+ canvas.style.visibility='visible';
  try{
   canvas.width=s;canvas.height=Math.round(s*.86);
   g=canvas.getContext('2d');if(!g)throw 0;g.scale(s/100,s/100);
@@ -152,21 +161,26 @@ function icon(i,c,night){
   }
  }catch(e){show('i'+i,false);if(i===0)id('iconcell').style.width='0';}
 }
-function parse(data){
- var d=local(),c=data.current,t=data.daily,i,days=[];
+/* Parse a full snapshot before replacing a good one. Stored reports may be old,
+   but are still checked for type, date ordering and range on every restore. */
+function parse(data,stored){
+ var now=+local(),c=data&&data.current,t=data&&data.daily,i,days=[],m,at,d,dt,lo,hi;
  function num(x){if(typeof x!=='number'||!isFinite(x)||x< -75||x>70)throw '无效温度';return Math.round(x);}
+ function code(n){if(typeof n!=='number'||condition(n)==='未知')throw '天气码无效';return n;}
  if(!c||!t||!t.time||!c.time)throw '数据不完整';
- if(t.time[0]!==dateKey(d)||c.time.slice(0,10)!==dateKey(d))throw '日期不符';
- var at=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),parseInt(c.time.slice(11,13),10),parseInt(c.time.slice(14,16),10));
- if(!isFinite(at))throw '时间无效';
- if(Math.abs(+d-at)>7200000)throw '时间不符';
+ m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::\d\d)?$/.exec(c.time);
+ if(!m||+m[4]>23||+m[5]>59)throw '时间无效';
+ at=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);d=new Date(at);
+ if(dateKey(d)!==c.time.slice(0,10)||(!stored&&dateKey(d)!==dateKey(local())))throw '日期不符';
+ if(at-now>7200000||(!stored&&now-at>7200000))throw '时间不符';
  for(i=0;i<5;i++){
-  var dt=new Date(+d+i*86400000);
-  if(t.time[i]!==dateKey(dt)||typeof t.weather_code[i]!=='number')throw '预报不完整';
-  days.push({label:i===1?'明天':'周'+week.charAt(dt.getUTCDay()),code:t.weather_code[i],lo:num(t.temperature_2m_min[i]),hi:num(t.temperature_2m_max[i])});
+  dt=dateKey(new Date(at+i*day));
+  if(t.time[i]!==dt)throw '预报不完整';
+  lo=num(t.temperature_2m_min[i]);hi=num(t.temperature_2m_max[i]);
+  if(lo>hi)throw '温度范围无效';
+  days.push({date:dt,code:code(t.weather_code[i]),lo:lo,hi:hi});
  }
- if(typeof c.weather_code!=='number')throw '天气码缺失';
- return {at:at,stamp:c.time.slice(11,16),day:t.time[0],temp:num(c.temperature_2m),code:c.weather_code,night:c.is_day===0,days:days};
+ return {at:at,stamp:c.time.slice(11,16),day:t.time[0],temp:num(c.temperature_2m),code:code(c.weather_code),night:c.is_day===0,days:days};
 }
 function fresh(){return cache&&cache.day===dateKey(local())&&Math.abs(+local()-cache.at)<7200000;}
 /* Only the daytime label is used for each forecast symbol. Preserve Chinese
@@ -185,8 +199,8 @@ function symbol(s){
  if(/晴/.test(s))return 0;
  return -1;
 }
-function parseForecast(data){
- var d=local(),rows=data&&data.forecast,days=[],a,i,j,s,code,lo,hi,m,stamp;
+function parseForecast(data,when){
+ var d=when,rows=data&&data.forecast,days=[],a,i,j,s,code,lo,hi,m,stamp;
  function temp(v){
   if(typeof v==='string'&&/^-?\d{1,2}(\.\d+)?$/.test(v))v=Number(v);
   return typeof v==='number'&&isFinite(v)&&v>=-50&&v<=60?v:NaN;
@@ -195,6 +209,7 @@ function parseForecast(data){
  m=/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(data.report_time||'');
  if(!m)return null;
  stamp=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);
+ if(dateKey(new Date(stamp))!==m[1]+'-'+m[2]+'-'+m[3]||+m[4]>23||+m[5]>59)return null;
  if(+d-stamp>21600000||stamp-(+d)>3600000)return null;
  for(j=0;j<rows.length;j++)if(rows[j]&&rows[j].date===dateKey(d))break;
  for(i=0;i<5;i++){
@@ -205,142 +220,154 @@ function parseForecast(data){
   s=a.weather_day.replace(/\s+/g,'').split(/[转到~～\/]/)[0];
   code=symbol(s);
   if(code<0||!/^[\u4e00-\u9fff]{1,6}$/.test(s))return null;
-  days.push({lo:Math.round(lo),hi:Math.round(hi),code:code,sky:s.length>4?condition(code):s});
+  days.push({date:a.date,lo:Math.round(lo),hi:Math.round(hi),code:code,sky:s.length>4?condition(code):s});
  }
- return days;
+ return {days:days,stamp:stamp,slot:Math.floor(+d/period)};
 }
-/* One anonymous attempt per three-hour Shanghai time slot. A manual tap,
-   resize or Open-Meteo retry must not consume another forecast request.
-   Never wait for this optional request before drawing the clock. */
-function updateForecast(){
- var slot=Math.floor(+local()/10800000),previous=cityDays,x,ended=false,deadline,entry;
- if(slot===checkedSlot)return;
- checkedSlot=slot;cityDays=null;
+function restore(){
+ var entry=read(cityKey),now=+local(),when;
+ try{cache=parse(read(currentKey),true);}catch(e){}
  try{
-  entry=JSON.parse(window.localStorage.getItem(storageKey));
-  if(entry&&entry.slot===slot)cityDays=parseForecast(entry.data);
+  if(!entry||typeof entry.slot!=='number'||entry.slot!==Math.floor(entry.slot)||entry.slot>slot())return;
+  /* Accept the previous release's slot-only cache as well. */
+  when=entry.at||Math.min(now,(entry.slot+1)*period-1);
+  if(Math.floor(when/period)!==entry.slot||when>now+minute)return;
+  city=parseForecast(entry.data,new Date(when));
+  if(city&&city.slot===slot())cityFeed.next=(city.slot+1)*period;
  }catch(e){}
- if((previous||cityDays)&&fresh())paint();
- if(cityDays)return;
- function finish(ok){
-  if(ended)return;
-  ended=true;window.clearTimeout(deadline);
-  if(!ok||checkedSlot!==slot||Math.floor(+local()/10800000)!==slot)return;
-  var data,parsed;
-  try{
-   if(x.status!==200)return;
-   data=JSON.parse(x.responseText);parsed=parseForecast(data);
-  }catch(e){return;}
-  if(!parsed)return;
-  cityDays=parsed;
-  try{window.localStorage.setItem(storageKey,JSON.stringify({slot:slot,data:{city:data.city,report_time:data.report_time,forecast:data.forecast}}));}catch(e){}
-  if(fresh())paint();
- }
- try{
-  x=new XMLHttpRequest();x.open('GET',forecastUrl,true);
-  x.onreadystatechange=function(){if(x.readyState===4)finish(true);};
-  x.onerror=function(){finish(false);};
-  deadline=window.setTimeout(function(){finish(false);try{x.abort();}catch(e){}},15000);
-  x.send(null);
- }catch(e){finish(false);}
 }
-function status(){
- var valid=fresh(),elapsed=Math.max(0,Math.floor((+new Date()-started)/60000));
- var text=valid?cache.stamp+(err?' 旧预报':' 天气'):'运行 '+elapsed+' 分钟';
- if(working)text=valid?cache.stamp+' 更新中':'正在获取天气';
- if(valid&&cityDays&&!working&&!err)text=cache.stamp+' 实况 · UAPI 预报';
- put('status','上海 · '+text);
- put('provider',cityDays?'实况来自 Open-Meteo，预报来自 UAPI。':'实况和预报均来自 Open-Meteo。');
+/* Keep the old temperature labelled. Match forecasts by ISO date, not by
+   yesterday's array index. Blank only days for which no forecast exists. */
+function dated(source,key){
+ if(source)for(var j=0;j<source.days.length;j++)if(source.days[j].date===key)return source.days[j];
+ return null;
+}
+function preferCity(){
+ return city&&(city.slot===slot()||!cache||((liveFeed.error||!fresh())&&city.slot>=Math.floor(cache.at/period)));
 }
 function paint(){
- var valid=fresh(),i,q,r,days;
- show('live',!!valid);show('fail',!valid);status();
- if(!valid){
+ var d=local(),today=dateKey(d),use=preferCity()&&dated(city,today),have=!!(cache||use);
+ var busy=liveFeed.busy,err=liveFeed.error,text,old,q,dt,r,i;
+ show('live',have);show('fail',!have);
+ if(cache){
+  old=!!err||!fresh();
+  if(old)text=cache.day.slice(5).replace('-','/')+' '+cache.stamp+' 旧实况';
+  else text=cache.stamp+(busy?' 更新中':use?' 实况 · UAPI 预报':' 天气');
+ }else text=busy?'正在获取天气':use?'UAPI 预报 · 暂无实况':'天气待重试';
+ put('status','上海 · '+text);
+ put('provider',use?'实况来自 Open-Meteo，预报来自 UAPI。':'实况和预报均来自 Open-Meteo。');
+ if(!have){
   var badTime=err==='时间不符'||err==='日期不符';
-  put('problem',working?'正在获取上海天气':(badTime?'请核对日期和时间':'天气暂不可用'));
-  put('help',working?'时钟可离线运行':(badTime?'请检查设备日期或使用右下角的校时。':(err||'天气已过期')+'，稍后会自动重试。'));
-  id('reload').style.display=working?'none':'inline-block';return;
+  put('problem',busy?'正在获取上海天气':badTime?'请核对日期和时间':'天气暂不可用');
+  put('help',busy?'时钟可离线运行':badTime?'请检查设备日期或使用右下角的校时。':(err||'暂无天气数据')+'，稍后会自动重试。');
+  id('reload').style.display=busy?'none':'inline-block';return;
  }
- put('current',cache.temp+'°');id('current').style.fontSize=(cache.temp<=-10?3.45:cache.temp<0?4.15:4.9)+'em';
- put('sky',condition(cache.code));icon(0,cache.code,cache.night);
- days=cityDays||cache.days;
- put('range','今日 '+days[0].lo+'~'+days[0].hi+'°');
- for(i=1;i<=4;i++){
-  q=days[i];r=q.lo+'~'+q.hi+'°';
-  put('w'+i,cache.days[i].label);put('c'+i,q.sky||condition(q.code));put('t'+i,r);
+ put('current',cache?cache.temp+'°':'--°');
+ id('current').style.fontSize=(cache&&cache.temp<=-10?3.45:cache&&cache.temp<0?4.15:4.9)+'em';
+ put('sky',cache?(!fresh()?'旧·':'')+condition(cache.code):'暂无实况');icon(0,cache?cache.code:null,cache&&cache.night);
+ for(i=0;i<=4;i++){
+  dt=new Date(+d+i*day);
+  q=dated(use?city:cache,dateKey(dt))||dated(use?cache:city,dateKey(dt));
+  r=q?q.lo+'~'+q.hi+'°':'--';
+  if(i===0){put('range','今日 '+r);continue;}
+  put('w'+i,i===1?'明天':'周'+week.charAt(dt.getUTCDay()));
+  put('c'+i,q?q.sky||condition(q.code):'--');put('t'+i,r);
   id('t'+i).style.fontSize=(r.length>6?1.31:1.64)+'em';
-  icon(i,q.code,false);
+  icon(i,q?q.code:null,false);
  }
 }
-function request(){
- if(working)return;
- working=true;
- if(fresh())status();else paint();
- var xhr,ended=false,deadline;
- function finish(reason){
-  if(ended)return;ended=true;working=false;window.clearTimeout(deadline);
+function accept(feed,data,now){
+ var parsed;
+ if(feed===liveFeed){
+  parsed=parse(data,false);
+  if(cache&&cache.at>parsed.at&&cache.at<=now)throw '实况未更新';
+  cache=parsed;
+  save(currentKey,{current:data.current,daily:data.daily});
+ }else{
+  parsed=parseForecast(data,new Date(now));
+  if(!parsed||(city&&city.stamp>parsed.stamp&&city.stamp<=now))throw '预报未更新';
+  city=parsed;
+  save(cityKey,{slot:city.slot,at:now,data:{city:data.city,report_time:data.report_time,forecast:data.forecast}});
+ }
+}
+/* One XHR and one independent deadline per source. Detach callbacks before
+   aborting: old WebKit can signal readyState 4 synchronously from abort(). */
+function request(feed){
+ if(feed.busy)return;
+ var x,deadline,ended=false,now=+local();
+ function finish(reason,cancel){
+  if(ended)return;
+  ended=true;window.clearTimeout(deadline);
+  feed.busy=false;feed.cancel=null;
+  if(x){
+   try{x.onreadystatechange=null;x.onerror=null;}catch(e){}
+   if(cancel)try{x.abort();}catch(e){}
+  }
+  if(cancel&&reason==='')return;
+  var t=+local(),n=0,wasDown=feed.fails;
   if(!reason){
-   try{cache=parse(JSON.parse(xhr.responseText));}
+   try{n=x.status;}catch(e){}
+   if(n!==200)reason=n?'天气服务返回 '+n:'未收到天气数据';
+   else try{accept(feed,JSON.parse(x.responseText),t);}
    catch(e){reason=typeof e==='string'?e:'无法读取天气数据';}
   }
-  err=reason||'';
-  next=+new Date()+(err?300000:wait);
+  feed.error=reason;
+  if(reason){
+   feed.fails=Math.min(feed.fails+1,feed.backoff.length);
+   feed.next=feed.last+feed.backoff[feed.fails-1]*minute;
+  }else{
+   feed.fails=0;
+   feed.next=feed===liveFeed?feed.last+30*minute:(slot()+1)*period;
+  }
   paint();
+  if(feed===liveFeed&&wasDown&&!reason&&cityFeed.fails&&cityFeed.next>t&&t-cityFeed.last>=minute&&Math.floor(cityFeed.last/period)===slot())request(cityFeed);
  }
+ /* Do not prompt for a wireless connection while the browser explicitly
+    reports offline. Recheck the flag on every clock tick and on resume. */
+ if(offline()){
+  paused=true;feed.error='网络未连接';paint();return;
+ }
+ feed.busy=true;feed.last=now;
+ feed.cancel=function(){finish('',true);};
+ if(feed===liveFeed&&!feed.error)paint();
  try{
-  xhr=new XMLHttpRequest();xhr.open('GET',url,true);
-  xhr.onreadystatechange=function(){if(xhr.readyState===4&&!ended){
-   var n=0;try{n=xhr.status;}catch(e){}
-   finish(n===200?'':n?'天气服务返回 '+n:'未收到天气数据');
-  }};
-  xhr.onerror=function(){finish('天气连接失败');};
-  deadline=window.setTimeout(function(){finish('网络超时');try{xhr.abort();}catch(e){}},18000);
-  xhr.send(null);
- }catch(e){finish('浏览器未能发出请求');}
+  x=new XMLHttpRequest();x.open('GET',feed.url,true);
+  x.onreadystatechange=function(){if(x.readyState===4)finish('',false);};
+  x.onerror=function(){finish('天气连接失败',false);};
+  deadline=window.setTimeout(function(){finish('网络超时',true);},feed.timeout);
+  x.send(null);
+ }catch(e){finish('浏览器未能发出请求',true);}
 }
-function tick(){
- var d=local(),k=dateKey(d),changed=k!==dayKey,t=+new Date();
+function offline(){return !!(window.navigator&&window.navigator.onLine===false);}
+function due(feed,t,force,back){
+ if(feed.busy&&(force||t-feed.last>2*minute||t<feed.last))feed.cancel();
+ if(force||t>=feed.next-500||(back&&feed.error))request(feed);
+}
+function tick(online){
+ var d=local(),k=dateKey(d),t=+d,changed=k!==dayKey,first=!dayKey;
+ var back=online===true||(paused&&!offline()),rewound=lastTick&&t<lastTick-minute;
  put('hour',z(d.getUTCHours()));put('minute',z(d.getUTCMinutes()));fit();
  if(changed){
   put('date',(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日');
   put('week','星期'+week.charAt(d.getUTCDay()));
   dayKey=k;
  }
- if(changed||t>=next||t<next-wait-60000)request();
- else if(!fresh()&&id('live').style.display==='block')paint();
- else if(!fresh())status();
- updateForecast();
+ if(back)paused=false;
+ var newSlot=lastTick&&Math.floor(t/period)!==Math.floor(lastTick/period);
+ lastTick=t;
+ if(changed||rewound)paint();
+ if(offline()&&paused)return;
+ due(liveFeed,t,rewound||(changed&&!first),back);
+ due(cityFeed,t,rewound||(newSlot&&Math.floor(cityFeed.last/period)!==slot()),back);
 }
+/* Arm the next minute before touching the network. Jump straight to the
+   current device time on resume, never replay missed minutes. */
 function schedule(){
  var d=new Date();window.clearTimeout(timer);
- timer=window.setTimeout(function(){try{tick();}finally{schedule();}},60200-d.getSeconds()*1000-d.getMilliseconds());
+ timer=window.setTimeout(function(){schedule();tick();},60200-d.getSeconds()*1000-d.getMilliseconds());
 }
-/* Never reload on a timer alone. First check for a complete new copy of this
-   page at the same address. Local copies do not check for software updates. */
-function checkUpdate(){
- window.setTimeout(checkUpdate,wait);
- if(id('tune').style.display==='block')return;
- var x,ended=false,deadline,target=window.location.href.split('#')[0].split('?')[0]+'?ink='+(+new Date());
- function finish(ok){
-  if(ended)return;
-  ended=true;window.clearTimeout(deadline);
-  if(!ok)return;
-  try{
-   if(x.status!==200||id('tune').style.display==='block')return;
-   var page=x.responseText,match=/\bvar release='([0-9]+\.[0-9]+\.[0-9]+)';/.exec(page);
-   if(match&&match[1]!==release&&/<\/body>\s*<\/html>\s*$/i.test(page)){
-    window.location.replace(target);
-   }
-  }catch(e){}
- }
- try{
-  x=new XMLHttpRequest();x.open('GET',target,true);
-  x.onreadystatechange=function(){if(x.readyState===4)finish(true);};
-  x.onerror=function(){finish(false);};
-  deadline=window.setTimeout(function(){finish(false);try{x.abort();}catch(e){}},18000);
-  x.send(null);
- }catch(e){finish(false);}
-}
+function resume(online){schedule();tick(online===true);}
+
 function adjust(n){
  extra=n===null?0:Math.max(-1440,Math.min(1440,extra+n));
  var m=Math.abs(extra);
@@ -353,18 +380,20 @@ id('dial').onclick=id('change').onclick=tune;
 id('done').onclick=function(){
  try{window.localStorage.setItem('tvclock.delta',String(extra));}catch(e){}
  show('tune',false);show('body',true);
- if(!fresh())next=0;
+ if(!fresh())liveFeed.next=0;
  setSize();schedule();
 };
 id('hp').onclick=function(){adjust(60);};id('hm').onclick=function(){adjust(-60);};
 id('mp').onclick=function(){adjust(1);};id('mm').onclick=function(){adjust(-1);};
 id('reset').onclick=function(){adjust(null);};
-id('reload').onclick=id('live').onclick=request;
+id('reload').onclick=id('live').onclick=function(){request(liveFeed);};
 try{var saved=parseInt(window.localStorage.getItem('tvclock.delta'),10);if(saved>=-1440&&saved<=1440)extra=saved;}catch(e){}
-window.onresize=setSize;window.onfocus=function(){tick();schedule();};
+window.onresize=setSize;
+window.onfocus=resume;window.onpageshow=resume;
+window.ononline=function(){resume(true);};
+if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)resume();},false);
 put('release','v'+release);
-schedule();setSize();
-if(window.location&&/^https?:$/i.test(window.location.protocol))window.setTimeout(checkUpdate,wait);
+restore();schedule();setSize();
 })();
 </script>
 </body>
