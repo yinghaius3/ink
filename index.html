@@ -22,18 +22,20 @@ td{vertical-align:middle;padding:0;text-align:center}
 /* Keep both cards in the original dial. The seam never animates. */
 .flip #digits{width:100%;height:100%;letter-spacing:-.035em}
 .flip #dots{display:none}
-.flip #hour,.flip #minute{position:absolute;top:0;width:49%;height:100%;box-sizing:border-box;-webkit-box-sizing:border-box;border:2px solid #000;border-radius:.085em;overflow:hidden;text-align:center}
+.flip #hour,.flip #minute,.flip .leaf{position:absolute;top:0;width:49%;height:100%;box-sizing:border-box;-webkit-box-sizing:border-box;border:2px solid #000;border-radius:.085em;overflow:hidden;text-align:center}
 .flip #hour{left:0}
 .flip #minute{right:0}
-.dark #hour,.dark #minute{background:#000;color:#fff}
-.flip #hour:after,.flip #minute:after{content:"";position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#fff;border-left:.03em solid #000;border-right:.03em solid #000}
-.dark #hour:after,.dark #minute:after{background:#000;border-color:#fff}
+.dark #hour,.dark #minute,.dark .leaf{background:#000;color:#fff}
+.flip #hour:after,.flip #minute:after,.flip .leaf:after{content:"";position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#fff;border-left:.03em solid #000;border-right:.03em solid #000}
+.dark #hour:after,.dark #minute:after,.dark .leaf:after{background:#000;border-color:#fff}
 #body,#tune{top:42.15%;height:52.1%;border-top:3px solid #000}
 /* Transparent rules preserve the date and weather geometry. */
 #p.cards #top{border-bottom-color:transparent}
 #p.cards #body,#p.cards #tune{border-top-color:transparent}
-/* On the reader the glyphs sit high. Move only the text, not the seam. */
-#p.reader #hour,#p.reader #minute{padding-top:.055em}
+.leaf{display:none;background:#fff;-webkit-transform-origin:center center;transform-origin:center center}
+.leaf.fold{-webkit-transform:scaleY(.54);transform:scaleY(.54)}
+.leftCard{left:0}
+.rightCard{right:0}
 #live,#tune{display:none}
 #present{position:absolute;left:0;top:0;height:39.8%;width:100%}
 #iconcell{width:21%}
@@ -61,7 +63,7 @@ button{font:inherit;color:#000;cursor:pointer;border:1px solid #000;border-radiu
 #reload{font-size:1.16em}
 a{color:#000}
 #tune{font-size:1.17em}
-#tune button{width:94%;padding:0;line-height:1.85}
+#tune button{width:94%;padding:0;line-height:1.65}
 #tune .chosen,#done{background:#000;color:#fff;font-weight:bold}
 #tune .note{font-size:.78em;line-height:1.65}
 </style>
@@ -69,7 +71,7 @@ a{color:#000}
 <body>
 <div id="p">
 <div id="top"><table><tr><td id="date"></td><td id="week"></td></tr></table></div>
-<div id="dial"><div id="digits"><span id="hour">--</span><span id="dots"><b id="dot1"></b><b id="dot2"></b></span><span id="minute">--</span></div></div>
+<div id="dial"><div id="digits"><span id="hour">--</span><span id="dots"><b id="dot1"></b><b id="dot2"></b></span><span id="minute">--</span><span aria-hidden="true" id="hourOld" class="leaf leftCard"></span><span aria-hidden="true" id="hourFold" class="leaf leftCard"></span><span aria-hidden="true" id="minuteOld" class="leaf rightCard"></span><span aria-hidden="true" id="minuteFold" class="leaf rightCard"></span></div></div>
 <div id="body">
 <div id="live">
 <div id="present"><table><tr><td id="iconcell"><canvas id="i0"></canvas></td><td id="current"></td><td id="details"><div id="sky"></div><div id="range"></div></td></tr></table></div>
@@ -84,6 +86,7 @@ a{color:#000}
 </div>
 <div id="tune"><table>
 <tr><td><b>时钟样式</b></td><td><button id="classic">经典</button></td><td><button id="dark">黑底翻页</button></td><td><button id="light">白底翻页</button></td></tr>
+<tr><td><b>翻页动画</b></td><td><button id="still">关闭</button></td><td><button id="motion">开启</button></td><td class="note">仅翻页款</td></tr>
 <tr><td colspan="4"><b>上海时间</b>　<span id="offset"></span></td></tr>
 <tr><td><button id="hm">−1 小时</button></td><td><button id="hp">+1 小时</button></td><td><button id="mm">−1 分</button></td><td><button id="mp">+1 分</button></td></tr>
 <tr><td colspan="2"><button id="reset">校时归零</button></td><td colspan="2"><button id="done">完成</button></td></tr>
@@ -103,7 +106,7 @@ a{color:#000}
    Weather: https://open-meteo.com/ (CC BY 4.0), translated and rounded. */
 (function(){
 /* Bump this three-part number on each release. Tap the clock to see it. */
-var release='1.3.1';
+var release='1.4.0';
 var url='https://api.open-meteo.com/v1/forecast?latitude=31.23&longitude=121.48&current=temperature_2m,weather_code,is_day&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=5&timezone=Asia%2FShanghai';
 var forecastUrl='https://uapis.cn/api/v1/misc/weather?city='+encodeURIComponent('上海')+'&forecast=true';
 var extra=0,dayKey='',unit=1,cache=null,city=null,timer=null,drawn=[];
@@ -130,15 +133,82 @@ function setSize(){
  tick();paint();
 }
 var clockKey='ink.clock.style',mode='classic';
+var motionKey='ink.clock.motion',animate=false,turns=[];
+function stopTurn(){
+ while(turns.length)window.clearTimeout(turns.pop());
+ show('minuteOld',false);show('minuteFold',false);
+ show('hourOld',false);show('hourFold',false);
+}
+function motion(on){
+ stopTurn();
+ animate=on;
+ id('motion').className=on?'chosen':'';
+ id('still').className=on?'':'chosen';
+}
+/* The real clock already shows the new time underneath. Clip the old
+   lower half and pivot a compressed half-card about the fixed seam. */
+function turn(keys,old){
+ var h=id('digits').offsetHeight,mid=Math.round(h/2);
+ function frame(step){
+  for(var i=0;i<keys.length;i++){
+   var k=keys[i],base=id(k+'Old'),leaf=id(k+'Fold');
+   if(!step){
+    put(base.id,old[k]);
+    base.style.clip='rect('+mid+'px,auto,auto,0px)';
+    show(base.id,true);
+    leaf.className='leaf fold '+(k==='hour'?'leftCard':'rightCard');
+   }
+   if(step===1){show(leaf.id,false);continue;}
+   leaf.style.clip=step===0?'rect(0px,auto,'+mid+'px,0px)':base.style.clip;
+   put(leaf.id,step===0?old[k]:id(k).firstChild.nodeValue);
+   show(leaf.id,true);
+  }
+ }
+ turns.push(window.setTimeout(stopTurn,780));
+ frame(0);
+ turns.push(window.setTimeout(function(){frame(1);},260));
+ turns.push(window.setTimeout(function(){frame(2);},520));
+}
+/* Measure the actual baseline and numeral ink once per size, never per tick.
+   The reader's own font may differ from the desktop substitute. */
+function balance(h,size){
+ var card=id('hour'),probe=document.createElement('span');
+ try{
+  probe.style.cssText='display:inline-block;width:0;height:0;vertical-align:baseline';
+  card.appendChild(probe);
+  var baseline=probe.offsetTop,canvas=document.createElement('canvas');
+  if(!(baseline>h/2&&baseline<h*1.2))return;
+  canvas.width=size;canvas.height=size+10;
+  var ctx=canvas.getContext('2d');
+  ctx.font='bold '+size+'px Arial,Helvetica,sans-serif';
+  ctx.fillText('0',0,size);
+  var pixels=ctx.getImageData(0,0,size,size+10).data,first=-1,last=-1;
+  for(var i=3;i<pixels.length;i+=4){
+   if(pixels[i]>100){if(first<0)first=i;last=i;}
+  }
+  var top=Math.floor(first/(4*size)),bottom=Math.floor(last/(4*size))+1;
+  if(bottom-top<size*.55||bottom-top>size*.92||top<1)return;
+  var delta=h/2-baseline+size-(top+bottom)/2;
+  if(Math.abs(delta)<size*.16)return Math.round(h+2*delta);
+ }catch(e){/* Keep the fixed reader correction if pixel access is unavailable. */}
+ finally{if(probe.parentNode)card.removeChild(probe);}
+}
 function sizeClock(width,height){
+ stopTurn();
  var c=id('dial'),n=id('digits'),classic=mode==='classic';
  c.style.fontSize=Math.floor(classic?Math.min(.39*width,.345*height):Math.min(.394*width,.327*height))+'px';
- n.style.lineHeight=classic?'':Math.max(1,n.offsetHeight-4)+'px';
+ /* Extra half-leading balances the 00:07 photo on the e-reader. */
+ var shift=/Kindle/i.test(window.navigator.userAgent||'') ? .22 : (!window.CSS ? .11 : 0);
+ var h=Math.max(1,n.offsetHeight-4),size=parseFloat(c.style.fontSize);
+ n.style.lineHeight=classic?'':h+'px';
+ if(!classic){
+  var measured=document.createElement&&balance(h,size);
+  n.style.lineHeight=(measured||(h+Math.round(shift*size)))+'px';
+ }
 }
 function choose(style){
  mode=style==='dark'||style==='light'?style:'classic';
- var reader=/Kindle/i.test(window.navigator.userAgent||'');
- id('p').className=mode==='classic'?'':(reader?'cards reader':'cards');
+ id('p').className=mode==='classic'?'':'cards';
  id('dial').className=mode==='classic'?'':'flip '+mode;
  id('classic').className=mode==='classic'?'chosen':'';
  id('dark').className=mode==='dark'?'chosen':'';
@@ -382,10 +452,18 @@ function due(feed,t,force,back){
  if(feed.busy&&(force||t-feed.last>2*minute||t<feed.last))feed.cancel();
  if(force||t>=feed.next-500||(back&&feed.error))request(feed);
 }
-function tick(online){
+function tick(online,scheduled){
  var d=local(),k=dateKey(d),t=+d,changed=k!==dayKey,first=!dayKey;
  var back=online===true||(paused&&!offline()),rewound=lastTick&&t<lastTick-minute;
+ if(turns.length)stopTurn();
+ var flip=scheduled&&animate&&mode!=='classic'&&id('tune').style.display!=='block'&&
+  !document.hidden&&d.getUTCSeconds()<2&&Math.floor(t/minute)===Math.floor(lastTick/minute)+1;
+ var old=flip?{hour:id('hour').firstChild.nodeValue,minute:id('minute').firstChild.nodeValue}:null;
  put('hour',z(d.getUTCHours()));put('minute',z(d.getUTCMinutes()));fit();
+ if(flip){
+  try{turn(old.hour===z(d.getUTCHours())?['minute']:['hour','minute'],old);}
+  catch(e){stopTurn();}
+ }
  if(changed){
   put('date',(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日');
   put('week','星期'+week.charAt(d.getUTCDay()));
@@ -403,7 +481,7 @@ function tick(online){
    current device time on resume, never replay missed minutes. */
 function schedule(){
  var d=new Date();window.clearTimeout(timer);
- timer=window.setTimeout(function(){schedule();tick();},60200-d.getSeconds()*1000-d.getMilliseconds());
+ timer=window.setTimeout(function(){schedule();tick(false,true);},60200-d.getSeconds()*1000-d.getMilliseconds());
 }
 function resume(online){schedule();tick(online===true);}
 
@@ -414,13 +492,13 @@ function adjust(n){
  var d=local();put('hour',z(d.getUTCHours()));put('minute',z(d.getUTCMinutes()));fit();
  put('date',(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日');put('week','星期'+week.charAt(d.getUTCDay()));
 }
-function tune(){show('body',false);show('tune',true);adjust(0);}
+function tune(){stopTurn();show('body',false);show('tune',true);adjust(0);}
 id('dial').onclick=id('change').onclick=tune;
 id('classic').onclick=function(){preview('classic');};
 id('dark').onclick=function(){preview('dark');};
 id('light').onclick=function(){preview('light');};
 id('done').onclick=function(){
- save(clockKey,mode);
+ save(clockKey,mode);save(motionKey,animate);
  try{window.localStorage.setItem('tvclock.delta',String(extra));}catch(e){}
  show('tune',false);show('body',true);
  if(!fresh())liveFeed.next=0;
@@ -435,6 +513,9 @@ window.onresize=setSize;
 window.onfocus=resume;window.onpageshow=resume;
 window.ononline=function(){resume(true);};
 if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)resume();},false);
+id('still').onclick=function(){motion(false);};
+id('motion').onclick=function(){motion(true);};
+motion(read(motionKey)===true);
 choose(read(clockKey));
 put('release','v'+release);
 restore();schedule();setSize();
