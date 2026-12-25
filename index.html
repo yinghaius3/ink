@@ -19,6 +19,15 @@ td{vertical-align:middle;padding:0;text-align:center}
 #dots{display:inline-block;position:relative;vertical-align:baseline;width:.23em;height:.625em;margin:0 .02em}
 #dots b{position:absolute;left:.058em;width:.115em;height:.115em;border-radius:.07em;background:#000}
 #dot1{top:.076em}#dot2{bottom:.07em}
+/* Keep both cards in the original dial. The seam never animates. */
+.flip #digits{width:100%;height:90%;letter-spacing:-.035em}
+.flip #dots{display:none}
+.flip #hour,.flip #minute{position:absolute;top:0;width:49%;height:100%;box-sizing:border-box;-webkit-box-sizing:border-box;border:2px solid #000;border-radius:.085em;overflow:hidden;text-align:center}
+.flip #hour{left:0}
+.flip #minute{right:0}
+.dark #hour,.dark #minute{background:#000;color:#fff}
+.flip #hour:after,.flip #minute:after{content:"";position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#fff;border-left:.03em solid #000;border-right:.03em solid #000}
+.dark #hour:after,.dark #minute:after{background:#000;border-color:#fff}
 #body,#tune{top:42.15%;height:52.1%;border-top:3px solid #000}
 #live,#tune{display:none}
 #present{position:absolute;left:0;top:0;height:39.8%;width:100%}
@@ -47,8 +56,8 @@ button{font:inherit;color:#000;cursor:pointer;border:1px solid #000;border-radiu
 #reload{font-size:1.16em}
 a{color:#000}
 #tune{font-size:1.17em}
-#tune button{width:91%}
-#done{background:#000;color:#fff;font-weight:bold}
+#tune button{width:94%;padding:0;line-height:1.85}
+#tune .chosen,#done{background:#000;color:#fff;font-weight:bold}
 #tune .note{font-size:.78em;line-height:1.65}
 </style>
 </head>
@@ -69,14 +78,15 @@ a{color:#000}
 <div id="fail"><table><tr><td><div id="problem">页面已打开</div><div id="help">若时钟没有出现，请启用浏览器的 JavaScript。</div><button id="reload" style="display:none">重新获取天气</button></td></tr></table></div>
 </div>
 <div id="tune"><table>
+<tr><td><b>时钟样式</b></td><td><button id="classic">经典</button></td><td><button id="dark">黑底翻页</button></td><td><button id="light">白底翻页</button></td></tr>
 <tr><td colspan="4"><b>上海时间</b>　<span id="offset"></span></td></tr>
 <tr><td><button id="hm">−1 小时</button></td><td><button id="hp">+1 小时</button></td><td><button id="mm">−1 分</button></td><td><button id="mp">+1 分</button></td></tr>
-<tr><td colspan="2"><button id="reset">恢复默认</button></td><td colspan="2"><button id="done">完成</button></td></tr>
+<tr><td colspan="2"><button id="reset">校时归零</button></td><td colspan="2"><button id="done">完成</button></td></tr>
 <tr><td colspan="4" class="note">只校正本页，默认使用 UTC+8。　<span id="release"></span><br>点天气可刷新实况。气温从左到右为最低和最高。<br><span id="provider"></span></td></tr></table></div>
 <div id="base"><table><tr>
 <td id="status">上海</td>
 <td id="credit"><a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a> · 取整</td>
-<td id="adjust"><button id="change">校时</button></td>
+<td id="adjust"><button id="change">设置</button></td>
 </tr></table></div>
 </div>
 <script type="text/javascript">
@@ -88,7 +98,7 @@ a{color:#000}
    Weather: https://open-meteo.com/ (CC BY 4.0), translated and rounded. */
 (function(){
 /* Bump this three-part number on each release. Tap the clock to see it. */
-var release='1.2.0';
+var release='1.3.0';
 var url='https://api.open-meteo.com/v1/forecast?latitude=31.23&longitude=121.48&current=temperature_2m,weather_code,is_day&daily=temperature_2m_min,temperature_2m_max,weather_code&forecast_days=5&timezone=Asia%2FShanghai';
 var forecastUrl='https://uapis.cn/api/v1/misc/weather?city='+encodeURIComponent('上海')+'&forecast=true';
 var extra=0,dayKey='',unit=1,cache=null,city=null,timer=null,drawn=[];
@@ -111,10 +121,32 @@ function setSize(){
  var width=Math.min(w,Math.round(h*1.07)),height=Math.min(h,Math.round(width*1.53)),p=id('p').style;
  p.width=width+'px';p.height=height+'px';p.left=Math.floor((w-width)/2)+'px';p.top=Math.floor((h-height)/2)+'px';
  unit=Math.min(width/600,height/660);p.fontSize=(22*unit)+'px';
- id('dial').style.fontSize=Math.floor(Math.min(.39*width,.345*height))+'px';
+ sizeClock(width,height);
  tick();paint();
 }
+var clockKey='ink.clock.style',mode='classic';
+function sizeClock(width,height){
+ var c=id('dial'),n=id('digits'),classic=mode==='classic';
+ c.style.fontSize=Math.floor(classic?Math.min(.39*width,.345*height):Math.min(.394*width,.327*height))+'px';
+ n.style.lineHeight=classic?'':Math.max(1,n.offsetHeight-4)+'px';
+}
+function choose(style){
+ mode=style==='dark'||style==='light'?style:'classic';
+ id('dial').className=mode==='classic'?'':'flip '+mode;
+ id('classic').className=mode==='classic'?'chosen':'';
+ id('dark').className=mode==='dark'?'chosen':'';
+ id('light').className=mode==='light'?'chosen':'';
+}
+function preview(style){
+ choose(style);
+ sizeClock(id('p').offsetWidth,id('p').offsetHeight);
+ fit();
+}
 function fit(){
+ if(mode!=='classic'){
+  id('digits').style.left='0px';id('digits').style.top='5%';
+  return;
+ }
  var c=id('dial'),n=id('digits'),r=Math.min(c.offsetWidth/n.offsetWidth,c.offsetHeight*1.15/n.offsetHeight);
  if(r<1&&r>0)c.style.fontSize=Math.floor(parseFloat(c.style.fontSize)*r)+'px';
  n.style.left=Math.round((c.offsetWidth-n.offsetWidth)/2-c.offsetWidth*.005)+'px';
@@ -377,7 +409,11 @@ function adjust(n){
 }
 function tune(){show('body',false);show('tune',true);adjust(0);}
 id('dial').onclick=id('change').onclick=tune;
+id('classic').onclick=function(){preview('classic');};
+id('dark').onclick=function(){preview('dark');};
+id('light').onclick=function(){preview('light');};
 id('done').onclick=function(){
+ save(clockKey,mode);
  try{window.localStorage.setItem('tvclock.delta',String(extra));}catch(e){}
  show('tune',false);show('body',true);
  if(!fresh())liveFeed.next=0;
@@ -392,6 +428,7 @@ window.onresize=setSize;
 window.onfocus=resume;window.onpageshow=resume;
 window.ononline=function(){resume(true);};
 if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden)resume();},false);
+choose(read(clockKey));
 put('release','v'+release);
 restore();schedule();setSize();
 })();
