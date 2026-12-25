@@ -111,3 +111,26 @@ b.env.navigator.onLine=true;b.temp=13;advance(b,1);assert.equal(b.get('current')
 for(let n=0;n<50;n++){b.env.onfocus();b.env.onpageshow();}
 assert.equal(b.foreign,2);assert.equal(b.timers.filter(x=>!x.clear).length,1);
 console.log('PASS six days offline, recovery without online event, no timer accumulation');
+for(const mode of ['dark','light','classic']){
+ const mem={},start=Date.parse('2026-12-31T15:59:00Z');
+ let clock=freshBrowser(start,'ok',mem);
+ assert.equal(clock.nodes.dial.className,'');
+ clock.click('dial');clock.click(mode);
+ assert.equal(clock.nodes[mode].className,'chosen');
+ assert.equal(mem['ink.clock.style'],undefined);
+ clock.click('done');
+ clock=freshBrowser(start,'ok',mem);
+ const calls=[clock.foreign,clock.domestic];clock.env.navigator.onLine=false;
+ advance(clock,1+1/60); // Allow the 200 ms minute-boundary guard.
+ assert.equal(clock.get('hour'),'00');assert.equal(clock.get('minute'),'00');
+ assert.equal(clock.get('date'),'1月1日');
+ assert.equal(clock.nodes.dial.className,mode==='classic'?'':'flip '+mode);
+ clock.click('change');clock.click('mp');clock.click('done');
+ assert.equal(clock.get('minute'),'01');assert.equal(mem['ink.clock.style'],JSON.stringify(mode));
+ assert.deepEqual([clock.foreign,clock.domestic],calls);
+}
+const restricted=freshBrowser(noon,'ok',null);
+restricted.click('dial');restricted.click('dark');restricted.click('done');
+assert.equal(restricted.nodes.dial.className,'flip dark');
+assert.equal(freshBrowser(noon,'ok',{'ink.clock.style':'"invalid"'}).nodes.dial.className,'');
+console.log('PASS clock styles, offline New Year, persistence, calibration, no storage and invalid settings');
